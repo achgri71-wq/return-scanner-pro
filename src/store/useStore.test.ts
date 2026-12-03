@@ -270,6 +270,19 @@ describe('blacklist priority', () => {
     expect(codeRows('A-001')[0]?.attempts).toBe(1)
     expect(codeRows('A-001')[0]?.status).toBe('return-prohibited')
   })
+
+  it('clears every blocked code at once', () => {
+    useStore.getState().addBlacklist([
+      { code: 'C-001', reason: 'a' },
+      { code: 'C-002', reason: 'b' },
+    ])
+    expect(useStore.getState().blacklist).toHaveLength(2)
+
+    const result = useStore.getState().clearBlacklist()
+    expect(result.ok).toBe(true)
+    expect(useStore.getState().blacklist).toEqual([])
+    expect(useStore.getState().audit[0]?.action).toBe('blacklist-remove')
+  })
 })
 
 describe('direct scanning and list closure', () => {

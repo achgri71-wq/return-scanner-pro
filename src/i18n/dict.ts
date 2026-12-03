@@ -237,6 +237,9 @@ export const messages = {
   'blacklist.editTitle': ['Modifier le blocage', 'تعديل الحظر'],
   'blacklist.update': ['Mettre à jour', 'تحديث'],
   'blacklist.count': ['{count} code(s) bloqué(s)', '{count} كود محظور'],
+  'blacklist.clearAll': ['Tout supprimer', 'حذف الكل'],
+  'blacklist.clearTitle': ['Vider la liste noire ?', 'حذف كل القائمة السوداء؟'],
+  'blacklist.clearText': ['Les {count} codes bloqués seront supprimés définitivement. Ils pourront de nouveau être retournés.', 'غادي يتحيّدو {count} كود محظور نهائياً، وغادي يقدرو يترجعو من جديد.'],
   'blacklist.danger': ['Un code bloqué reste refusé même s’il est dans la liste active.', 'الكود المحظور يبقى مرفوضاً حتى لو كان في القائمة النشطة.'],
 
   'registry.title': ['Entrepôt', 'المخزن'],
@@ -398,6 +401,7 @@ export const messages = {
   'toast.employeeUpdated': ['Employé mis à jour.', 'تم تحديث الموظف.'],
   'toast.blacklistAdded': ['{count} code(s) bloqué(s).', 'تم حظر {count} كود.'],
   'toast.blacklistRemoved': ['Code retiré de la liste noire.', 'أُزيل الكود من القائمة السوداء.'],
+  'toast.blacklistCleared': ['Liste noire vidée ({count} codes).', 'تم تفريغ القائمة السوداء ({count} كود).'],
   'toast.blacklistUpdated': ['Blocage mis à jour.', 'تم تحديث الحظر.'],
   'toast.backupImported': ['Sauvegarde fusionnée.', 'تم دمج النسخة الاحتياطية.'],
   'toast.backupRestored': ['Données remplacées.', 'تم استبدال البيانات.'],

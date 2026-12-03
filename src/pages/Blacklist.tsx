@@ -32,6 +32,7 @@ export function BlacklistPage() {
   const addBlacklist = useStore((state) => state.addBlacklist)
   const updateBlacklist = useStore((state) => state.updateBlacklist)
   const removeBlacklist = useStore((state) => state.removeBlacklist)
+  const clearBlacklist = useStore((state) => state.clearBlacklist)
 
   const [query, setQuery] = useState('')
   const [showAdd, setShowAdd] = useState(false)
@@ -41,6 +42,7 @@ export function BlacklistPage() {
   const [editCode, setEditCode] = useState('')
   const [editReason, setEditReason] = useState('')
   const [removing, setRemoving] = useState<BlacklistEntry | null>(null)
+  const [clearing, setClearing] = useState(false)
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
@@ -105,6 +107,16 @@ export function BlacklistPage() {
     }
   }
 
+  const confirmClear = () => {
+    const result = clearBlacklist()
+    if (!result.ok) {
+      toast(t('common.unknownError'), 'error')
+      return
+    }
+    toast(t('toast.blacklistCleared', { count: blacklist.length }))
+    setClearing(false)
+  }
+
   return (
     <div className="page">
       <PageHeader
@@ -118,6 +130,15 @@ export function BlacklistPage() {
             <button type="button" className="btn btn-primary" onClick={() => setShowAdd(true)}>
               <Plus size={16} />
               {t('blacklist.add')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => setClearing(true)}
+              disabled={!blacklist.length}
+            >
+              <Trash2 size={16} />
+              {t('blacklist.clearAll')}
             </button>
           </>
         }
@@ -277,6 +298,17 @@ export function BlacklistPage() {
         cancelLabel={t('common.cancel')}
         onClose={() => setRemoving(null)}
         onConfirm={confirmRemove}
+      />
+
+      <ConfirmDialog
+        open={clearing}
+        danger
+        title={t('blacklist.clearTitle')}
+        message={t('blacklist.clearText', { count: blacklist.length })}
+        confirmLabel={t('blacklist.clearAll')}
+        cancelLabel={t('common.cancel')}
+        onClose={() => setClearing(false)}
+        onConfirm={confirmClear}
       />
     </div>
   )

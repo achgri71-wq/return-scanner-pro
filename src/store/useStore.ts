@@ -144,6 +144,7 @@ interface StoreState extends AppData {
     actor?: string,
   ) => SimpleResult
   removeBlacklist: (id: string, actor?: string) => SimpleResult
+  clearBlacklist: (actor?: string) => SimpleResult
   addEmployee: (input: { name: string; phone?: string; role?: 'operator' | 'admin' }) => EmployeeResult
   updateEmployee: (
     id: string,
@@ -1080,6 +1081,24 @@ export const useStore = create<StoreState>((set, get) => {
         audit: [entry, ...current.audit],
       }))
       persist({ deleteBlacklist: [id], audit: [entry] })
+      return { ok: true }
+    },
+
+    clearBlacklist: (actor) => {
+      const state = get()
+      if (!state.blacklist.length) return { ok: true }
+      const ids = state.blacklist.map((entry) => entry.id)
+      const entry = audit(
+        state,
+        'blacklist-remove',
+        `${ids.length} code(s) supprimés — liste noire vidée`,
+        undefined,
+        undefined,
+        'cleared',
+        actor,
+      )
+      set((current) => ({ blacklist: [], audit: [entry, ...current.audit] }))
+      persist({ deleteBlacklist: ids, audit: [entry] })
       return { ok: true }
     },
 
