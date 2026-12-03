@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bookmark,
   CheckSquare,
   ClipboardCopy,
   Copy,
+  FileSpreadsheet,
   ListPlus,
   Search,
   Square,
@@ -11,17 +13,26 @@ import {
 import { useI18n } from '../i18n'
 import { isValidCode, normalizeCode, parseCodeBlob } from '../lib/codes'
 import {
+  buildLivreBookmarklet,
   loadLivriCodes,
-  makeLivriCode,
+  mergeLivriCodes,
   saveLivriCodes,
   type LivriCode,
 } from '../lib/livri'
+import {
+  analyzeRows,
+  columnLabel,
+  detectCodeColumn,
+  previewRows,
+  readFileRows,
+} from '../lib/import-file'
 import { formatDateTime } from '../lib/utils'
 import { toast } from '../components/Toast'
 import {
   Badge,
   ConfirmDialog,
   EmptyState,
+  Modal,
   PageHeader,
   SearchField,
   StatCard,
@@ -57,6 +68,15 @@ export function LivriPage() {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null)
+  const [fileImport, setFileImport] = useState<{
+    fileName: string
+    rows: string[][]
+    column: number
+  } | null>(null)
+  const [urlCodes, setUrlCodes] = useState<string[] | null>(null)
+  const [bookmarkletOpen, setBookmarkletOpen] = useState(false)
+  const [parsing, setParsing] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const reload = () => setCodes(loadLivriCodes())
@@ -68,6 +88,41 @@ export function LivriPage() {
     }
   }, [])
 
+  // The suddelivery bookmarklet (and any shared link) opens this page with
+  // `?import=CODE1,CODE2`. Show a confirmation instead of adding silently.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const raw = params.get('import')
+    if (!raw) return
+    params.delete('import')
+    const search = params.toString()
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`,
+    )
+    const parsed = Array.from(
+      new Set(parseCodeBlob(raw).filter((code) => isValidCode(code))),
+    )
+    if (parsed.length) setUrlCodes(parsed)
+  }, [])
+
+  const fileAnalysis = useMemo(
+    () => (fileImport ? analyzeRows(fileImport.rows, fileImport.column) : null),
+    [fileImport],
+  )
+  const fileColumns = useMemo(
+    () =>
+      fileImport
+        ? Math.min(12, fileImport.rows.reduce((max, row) => Math.max(max, row.length), 0))
+        : 0,
+    [fileImport],
+  )
+  const bookmarklet = useMemo(() => {
+    const base = import.meta.env.BASE_URL || '/'
+    return buildLivreBookmarklet(new URL('livri', `${window.location.origin}${base}`).toString())
+  }, [])
+
   const needle = normalizeCode(query)
   const visible = useMemo(
     () => codes.filter((item) => !needle || item.code.includes(needle)),
@@ -76,40 +131,78 @@ export function LivriPage() {
   const selectedVisible = visible.filter((item) => selected.has(item.id))
   const allVisibleSelected = visible.length > 0 && selectedVisible.length === visible.length
 
-  const addCodes = () => {
-    const parsed = parseCodeBlob(input)
-    const existing = new Set(codes.map((item) => item.code))
-    const batch = new Set<string>()
-    const additions: string[] = []
-    let duplicates = 0
-    let invalid = 0
-
-    for (const code of parsed) {
-      if (!isValidCode(code)) {
-        invalid += 1
-        continue
-      }
-      if (existing.has(code) || batch.has(code)) {
-        duplicates += 1
-        continue
-      }
-      batch.add(code)
-      additions.push(code)
+  const applyIncoming = (incoming: readonly string[], clearInput = false): number => {
+    const result = mergeLivriCodes(codes, incoming)
+    if (!result.added) {
+      toast(t('livri.nothingAdded', { duplicates: result.duplicates, invalid: result.invalid }), 'warning')
+      return 0
     }
-
-    if (!additions.length) {
-      toast(t('livri.nothingAdded', { duplicates, invalid }), 'warning')
-      return
-    }
-
-    const next = [...codes, ...additions.map((code) => makeLivriCode(code))]
     try {
-      saveLivriCodes(next)
-      setCodes(next)
-      setInput('')
-      toast(t('livri.added', { added: additions.length, duplicates, invalid }), 'success')
+      saveLivriCodes(result.next)
+      setCodes(result.next)
+      if (clearInput) setInput('')
+      toast(
+        t('livri.added', {
+          added: result.added,
+          duplicates: result.duplicates,
+          invalid: result.invalid,
+        }),
+        'success',
+      )
+      return result.added
     } catch {
       toast(t('livri.saveFailed'), 'error')
+      return 0
+    }
+  }
+
+  const addCodes = () => {
+    const parsed = parseCodeBlob(input)
+    if (!parsed.length) return
+    applyIncoming(parsed, true)
+  }
+
+  const pickFile = () => fileRef.current?.click()
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return
+    setParsing(true)
+    try {
+      const parsed = await readFileRows(file)
+      if (!parsed.rows.length) {
+        toast(t('livri.fileEmpty'), 'warning')
+        return
+      }
+      setFileImport({
+        fileName: parsed.fileName,
+        rows: parsed.rows,
+        column: detectCodeColumn(parsed.rows),
+      })
+    } catch {
+      toast(t('livri.fileFailed'), 'error')
+    } finally {
+      setParsing(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const confirmFileImport = () => {
+    if (!fileImport || !fileAnalysis) return
+    if (applyIncoming(fileAnalysis.codes)) setFileImport(null)
+  }
+
+  const confirmUrlImport = () => {
+    if (!urlCodes) return
+    applyIncoming(urlCodes)
+    setUrlCodes(null)
+  }
+
+  const copyBookmarklet = async () => {
+    try {
+      await copyText(bookmarklet)
+      toast(t('livri.bookmarkletCopied'), 'success')
+    } catch {
+      toast(t('livri.copyFailed'), 'error')
     }
   }
 
@@ -178,6 +271,13 @@ export function LivriPage() {
             <p>{t('livri.addHint')}</p>
           </div>
         </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          hidden
+          onChange={(event) => void onFile(event.target.files?.[0])}
+        />
         <textarea
           className="input demande-input mono"
           value={input}
@@ -188,10 +288,20 @@ export function LivriPage() {
         />
         <div className="demande-add-actions">
           <small>{t('livri.localNote')}</small>
-          <button type="button" className="btn btn-primary" onClick={addCodes} disabled={!input.trim()}>
-            <ListPlus size={16} />
-            {t('livri.add')}
-          </button>
+          <div className="demande-add-buttons">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={pickFile} disabled={parsing}>
+              <FileSpreadsheet size={15} />
+              {t('livri.importFile')}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBookmarkletOpen(true)}>
+              <Bookmark size={15} />
+              {t('livri.bookmarklet')}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={addCodes} disabled={!input.trim()}>
+              <ListPlus size={16} />
+              {t('livri.add')}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -294,6 +404,159 @@ export function LivriPage() {
         onConfirm={confirmDelete}
         onClose={() => setDeleteTarget(null)}
       />
+
+      <Modal
+        open={fileImport !== null}
+        title={t('livri.fileTitle')}
+        subtitle={fileImport?.fileName}
+        icon={<FileSpreadsheet size={20} />}
+        size="lg"
+        onClose={() => setFileImport(null)}
+        footer={(
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setFileImport(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={confirmFileImport}
+              disabled={!fileAnalysis?.codes.length}
+            >
+              <ListPlus size={16} />
+              {t('livri.importAdd', { count: fileAnalysis?.codes.length ?? 0 })}
+            </button>
+          </>
+        )}
+      >
+        {fileImport && fileAnalysis ? (
+          <div className="import-body">
+            <div className="field">
+              <label className="field-label" htmlFor="livri-import-column">
+                {t('livri.fileColumn')}
+              </label>
+              <select
+                id="livri-import-column"
+                className="input"
+                value={fileImport.column}
+                onChange={(event) =>
+                  setFileImport((current) =>
+                    current ? { ...current, column: Number(event.target.value) } : current,
+                  )
+                }
+              >
+                {Array.from({ length: fileColumns }).map((_, index) => (
+                  <option key={index} value={index}>
+                    {index + 1} — {columnLabel(fileImport.rows, index)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="import-counts">
+              <div className="import-count good">
+                <span>{t('import.found')}</span>
+                <strong>{fileAnalysis.codes.length}</strong>
+              </div>
+              <div className="import-count warn">
+                <span>{t('import.duplicates')}</span>
+                <strong>{fileAnalysis.duplicates}</strong>
+              </div>
+              <div className="import-count danger">
+                <span>{t('import.rejected')}</span>
+                <strong>{fileAnalysis.rejected}</strong>
+              </div>
+              <div className="import-count muted">
+                <span>{t('import.rows')}</span>
+                <strong>{fileAnalysis.totalRows}</strong>
+              </div>
+            </div>
+
+            <div className="preview-table-wrap">
+              <table className="mini-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>{t('livri.fileColumn')}</th>
+                    <th>{t('import.detected')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewRows(fileImport.rows, fileImport.column, 6).map((row, index) => (
+                    <tr key={index}>
+                      <td className="muted">{index + 1}</td>
+                      <td className="mono">{row[fileImport.column] || '—'}</td>
+                      <td className="mono">{fileAnalysis.codes[index] || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="livri-import-note">{t('livri.fileNote')}</p>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={urlCodes !== null}
+        title={t('livri.urlTitle')}
+        icon={<Bookmark size={20} />}
+        onClose={() => setUrlCodes(null)}
+        footer={(
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setUrlCodes(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={confirmUrlImport}
+              disabled={!urlCodes?.length}
+            >
+              <ListPlus size={16} />
+              {t('livri.importAdd', { count: urlCodes?.length ?? 0 })}
+            </button>
+          </>
+        )}
+      >
+        <p className="livri-import-note">{t('livri.urlHint')}</p>
+        <div className="livri-import-list mono">
+          {(urlCodes ?? []).slice(0, 100).join('\n')}
+          {(urlCodes?.length ?? 0) > 100
+            ? `\n${t('livri.previewMore', { count: (urlCodes?.length ?? 0) - 100 })}`
+            : ''}
+        </div>
+      </Modal>
+
+      <Modal
+        open={bookmarkletOpen}
+        title={t('livri.bookmarkletTitle')}
+        icon={<Bookmark size={20} />}
+        size="lg"
+        onClose={() => setBookmarkletOpen(false)}
+        footer={(
+          <button type="button" className="btn btn-primary" onClick={() => void copyBookmarklet()}>
+            <Copy size={16} />
+            {t('livri.bookmarkletCopy')}
+          </button>
+        )}
+      >
+        <ol className="livri-steps">
+          <li>{t('livri.bookmarkletStep1')}</li>
+          <li>{t('livri.bookmarkletStep2')}</li>
+          <li>{t('livri.bookmarkletStep3')}</li>
+        </ol>
+        <textarea
+          className="input textarea mono livri-bookmarklet"
+          value={bookmarklet}
+          readOnly
+          rows={5}
+          spellCheck={false}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <p className="livri-import-note">{t('livri.bookmarkletNote')}</p>
+      </Modal>
     </div>
   )
 }

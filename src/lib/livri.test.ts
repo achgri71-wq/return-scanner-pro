@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { loadLivriCodes, makeLivriCode, saveLivriCodes } from './livri'
+import {
+  buildLivreBookmarklet,
+  loadLivriCodes,
+  makeLivriCode,
+  mergeLivriCodes,
+  saveLivriCodes,
+} from './livri'
 
 /** Minimal in-memory localStorage: the test env is plain Node. */
 function installStorage() {
@@ -50,5 +56,28 @@ describe('livri storage', () => {
       '{not json',
     )
     expect(loadLivriCodes()).toEqual([])
+  })
+})
+
+describe('mergeLivriCodes', () => {
+  it('adds new codes, ignoring duplicates and invalid values without mutating the input', () => {
+    const current = [makeLivriCode('AAA001')]
+    const result = mergeLivriCodes(current, ['bbb222', 'AAA001', 'BBB222', ' ', 'x'])
+
+    expect(result.added).toBe(1)
+    expect(result.duplicates).toBe(2)
+    expect(result.invalid).toBe(2)
+    expect(result.next.map((item) => item.code)).toEqual(['AAA001', 'BBB222'])
+    expect(current).toHaveLength(1)
+  })
+})
+
+describe('buildLivreBookmarklet', () => {
+  it('builds a single-line javascript bookmarklet that opens the Livri importer', () => {
+    const code = buildLivreBookmarklet('https://example.com/livri')
+    expect(code.startsWith('javascript:')).toBe(true)
+    expect(code).toContain("window.open('https://example.com/livri?import='")
+    expect(code).not.toContain('\n')
+    expect(code).toContain('livr')
   })
 })
