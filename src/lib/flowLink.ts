@@ -365,6 +365,7 @@ export async function syncFlow(
   data: () => Parameters<typeof buildReturnIndex>[0],
 ): Promise<{ pushed: number }> {
   const { index, next, changed } = diffReturnIndex(buildReturnIndex(data()))
+  let publishError: unknown
   if (changed > 0) {
     const payload = { returns: index }
     await putSlot('rsp', payload)
@@ -372,9 +373,13 @@ export async function syncFlow(
       await putCloudLinkSlot('rsp', payload)
     } catch (error) {
       console.warn('RSP cloud publish failed:', error)
+      publishError = error
     }
   }
-  saveSnapshot(next)
+  // Only checkpoint changes after TextDB accepted them. Otherwise the next
+  // scheduled sync must detect the same diff and retry the failed upload.
+  if (!publishError) saveSnapshot(next)
   await pullFlowDistributors()
+  if (publishError) throw publishError
   return { pushed: changed }
 }
