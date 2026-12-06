@@ -639,6 +639,7 @@ export const messages = {
   'late.selectAll': ['Tout sélectionner', 'تحديد الكل'],
   'late.deselectAll': ['Tout désélectionner', 'إلغاء تحديد الكل'],
   'late.copySelected': ['Copier sélection', 'نسخ المحدد'],
+  'late.copyAllCodes': ['Copier tous les codes', 'نسخ جميع الأكواد'],
   'late.copyList': ['Copier la liste', 'نسخ القائمة'],
   'late.copyCode': ['Copier le code', 'نسخ الكود'],
   'late.copied': ['{count} code(s) copié(s)', 'تم نسخ {count} كود'],

@@ -446,6 +446,15 @@ export function LateCodesPage() {
     () => groups.reduce((sum, group) => sum + group.codes.length, 0),
     [groups],
   )
+  const allLateCodes = useMemo(() => {
+    const seen = new Set<string>()
+    return groups.flatMap((group) => group.codes).filter((item) => {
+      const key = item.code.toUpperCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }, [groups])
   const senditTotal = useMemo(
     () => new Set(groups.flatMap((group) => group.codes.map((item) => item.code.toUpperCase()).filter(isSenditCode)).values()).size,
     [groups],
@@ -907,6 +916,14 @@ export function LateCodesPage() {
                 disabled={!selectedVisible.length}
               >
                 <Copy size={15} /> {t('late.copySelected')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void copyCodes(allLateCodes)}
+                disabled={!allLateCodes.length}
+              >
+                <Copy size={15} /> {t('late.copyAllCodes')}
               </button>
               <button
                 type="button"
