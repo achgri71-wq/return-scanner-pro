@@ -30,4 +30,27 @@ describe('TextDB cloud link', () => {
     expect(init?.method).toBe('POST')
     expect(JSON.parse(String(init?.body))).toMatchObject({ slot: 'rsp', data: { returns: {} } })
   })
+
+  it('compresses large snapshots and transparently decompresses them on read', async () => {
+    const data = {
+      distributors: Array.from({ length: 60 }, (_, distributor) => ({
+        name: `Distributor ${distributor}`,
+        codes: Array.from({ length: 120 }, (_, index) => `CODE-${distributor}-${index}`),
+        dates: Array.from({ length: 120 }, () => '2026-12-01T10:00:00.000Z'),
+      })),
+    }
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 200 }))
+
+    await putCloudLinkSlot('flow', data)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    const posted = String(init?.body)
+    const envelope = JSON.parse(posted)
+    expect(String(url)).toContain('/api/data/')
+    expect(envelope).toMatchObject({ slot: 'flow', encoding: 'gzip-base64' })
+    expect(new TextEncoder().encode(posted).byteLength).toBeLessThan(100_000)
+
+    fetchMock.mockResolvedValueOnce(new Response(posted, { status: 200 }))
+    await expect(getCloudLinkSlot('flow')).resolves.toMatchObject({ slot: 'flow', data })
+  })
 })
